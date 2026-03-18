@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body { width: 320px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 1rem; color: #333; }
+    h2 { margin-top: 0; font-size: 1.2rem; }
+    
+    .btn { width: 100%; padding: 12px; margin: 8px 0; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+    .btn-primary { background: #2563eb; color: white; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-secondary { background: #e2e8f0; color: #334155; }
+    .btn-danger { background: #fee2e2; color: #991b1b; }
+
+    .status-box { background: #f8fafc; padding: 10px; border-radius: 6px; border: 1px solid #e2e8f0; font-family: monospace; font-size: 0.85rem; word-break: break-all; margin-top: 10px; min-height: 40px; }
+    .hidden { display: none; }
+    .label { font-size: 0.75rem; font-weight: bold; color: #64748b; display: block; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+
+  <h2>Identus Vault</h2>
+
+  <div id="view-setup">
+    <p>No wallet found. Create a new identity sealed by this device's hardware.</p>
+    <button id="btn-create" class="btn btn-primary">Create Hardware Wallet</button>
+  </div>
+
+  <div id="view-locked" class="hidden">
+    <p>Wallet is encrypted.</p>
+    <div class="status-box">
+      <span class="label">ENCRYPTED BLOB (ON DISK):</span>
+      <span id="blob-preview">...</span>
+    </div>
+    <button id="btn-unlock" class="btn btn-primary">👆 Unlock with Biometrics</button>
+    <button id="btn-reset" class="btn btn-danger">Reset Wallet</button>
+  </div>
+
+  <div id="view-secret" class="hidden">
+    <div class="status-box" style="background: #f0fdf4; border-color: #bbf7d0;">
+      <span class="label">DECRYPTED SEED:</span>
+      <span id="secret-text" style="color: #166534; font-weight: bold;"></span>
+    </div>
+    <button id="btn-lock" class="btn btn-secondary">Lock Wallet</button>
+  </div>
+
+  <div id="logs" class="status-box" style="color: #666;">Ready...</div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

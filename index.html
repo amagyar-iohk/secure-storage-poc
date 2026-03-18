@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hardware Wallet POC</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; background: #f4f4f5; color: #18181b; }
+        .card { background: white; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); margin-bottom: 2rem; }
+        h1 { margin-top: 0; }
+        h2 { font-size: 1.25rem; margin-top: 0; }
+        button { background: #2563eb; color: white; border: none; padding: 0.75rem 1.5rem; border-radius: 8px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+        button:hover { background: #1d4ed8; }
+        button:disabled { background: #9ca3af; cursor: not-allowed; }
+        .status { margin-top: 1rem; padding: 1rem; border-radius: 8px; background: #f0f9ff; border: 1px solid #bae6fd; font-family: monospace; white-space: pre-wrap; word-break: break-all; font-size: 0.9rem; }
+        .error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+        .success { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <h1>Identity Wallet POC</h1>
+    <p>This demo creates a non-extractable keypair inside your device's hardware (TPM/Secure Enclave).</p>
+
+    <div class="card">
+        <h2>1. Hardware Check</h2>
+        <p>Checking if this device has a secure chip...</p>
+        <div id="hardware-status" class="status">Checking...</div>
+    </div>
+
+    <div class="card">
+        <h2>2. Create Identity</h2>
+        <p>Ask the hardware to generate a new keypair.</p>
+        <button id="btn-create" disabled>Create Hardware Wallet</button>
+        <div id="create-log" class="status hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>3. Sign Transaction</h2>
+        <p>Sign a dummy message ("Hello Blockchain") using the hardware key.</p>
+        <button id="btn-sign" disabled>Sign Data</button>
+        <div id="sign-log" class="status hidden"></div>
+    </div>
+
+<script>
+    // --- UTILS: WebAuthn uses Buffers, we need Base64 for display ---
+    const bufferToBase64 = (buffer) => {
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        for (let i = 0; i < bytes.byteLength; i++) {
+            binary += String.fromCharCode(bytes[i]);
+        }
+        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+    };
+
+    const base64ToBuffer = (base64) => {
+        const binary = atob(base64.replace(/-/g, '+').replace(/_/g, '/'));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes.buffer;
+    };
+
+    // --- STATE ---
+    let credentialId = localStorage.getItem('wallet_cred_id'); // Simulating DB storage
+
+    // --- DOM ELEMENTS ---
+    const hardwareStatus = document.getElementById('hardware-status');
+    const btnCreate = document.getElementById('btn-create');
+    const createLog = document.getElementById('create-log');
+    const btnSign = document.getElementById('btn-sign');
+    const signLog = document.getElementById('sign-log');
+
+    // --- STEP 1: CHECK SUPPORT ---
+    async function checkSupport() {
+        if (!window.PublicKeyCredential) {
+            hardwareStatus.textContent = "❌ WebAuthn not supported in this browser.";
+            hardwareStatus.classList.add('error');
+            return;
+        }
+
+        // Check for Platform Authenticator (TouchID / Windows Hello)
+        const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+        
+        if (available) {
+            hardwareStatus.textContent = "✅ Secure Hardware Detected (TPM / Secure Enclave).";
+            hardwareStatus.classList.add('success');
+            btnCreate.disabled = false;
+        } else {
+            hardwareStatus.textContent = "⚠️ No built-in hardware found. You may need a YubiKey or Phone.";
+            // We enable the button anyway for Linux users using Phones/YubiKeys
+            btnCreate.disabled = false; 
+        }
+
+        if(credentialId) {
+            btnSign.disabled = false;
+            createLog.textContent = `Existing Wallet Found!\nID: ${credentialId}`;
+            createLog.classList.remove('hidden');
+        }
+    }
+
+    // --- STEP 2: REGISTER (CREATE KEY) ---
+    btnCreate.addEventListener('click', async () => {
+        try {
+            createLog.textContent = "Waiting for user biometric...";
+            createLog.classList.remove('hidden');
+
+            const challenge = crypto.getRandomValues(new Uint8Array(32));
+            const userId = crypto.getRandomValues(new Uint8Array(16));
+
+            const publicKeyCredentialCreationOptions = {
+                challenge: challenge,
+                rp: {
+                    name: "Identity Wallet POC",
+                    id: window.location.hostname // MUST match current domain (e.g. localhost)
+                },
+                user: {
+                    id: userId,
+                    name: "user@wallet.com",
+                    displayName: "My Hardware Wallet"
+                },
+                pubKeyCredParams: [
+                    { alg: -7, type: "public-key" }, // ES256 (P-256)
+                    { alg: -257, type: "public-key" } // RS256
+                ],
+                authenticatorSelection: {
+                    // "platform" forces TouchID/FaceID/Hello. 
+                    // Remove this line to allow YubiKeys.
+                    authenticatorAttachment: "platform", 
+                    userVerification: "required"
+                },
+                timeout: 60000,
+                attestation: "none" // We don't need tracking data for this POC
+            };
+
+            const credential = await navigator.credentials.create({
+                publicKey: publicKeyCredentialCreationOptions
+            });
+
+            // SUCCESS
+            const newCredId = bufferToBase64(credential.rawId);
+            localStorage.setItem('wallet_cred_id', newCredId); // Persist
+            credentialId = newCredId;
+
+            createLog.textContent = `✅ SUCCESS!\n\nCredential ID (Saved to DB):\n${newCredId}\n\nPublic Key Object (CBOR Encoded):\n${bufferToBase64(credential.response.attestationObject)}`;
+            createLog.classList.add('success');
+            btnSign.disabled = false;
+
+        } catch (err) {
+            console.error(err);
+            createLog.textContent = `❌ Error: ${err.message}`;
+            createLog.classList.add('error');
+        }
+    });
+
+    // --- STEP 3: SIGN (AUTHENTICATE) ---
+    btnSign.addEventListener('click', async () => {
+        try {
+            signLog.textContent = "Preparing transaction...";
+            signLog.classList.remove('hidden');
+
+            // 1. Create a hash of the data we want to sign
+            const transactionData = new TextEncoder().encode("Transfer 100 USDC to Alice");
+            const transactionHash = await crypto.subtle.digest('SHA-256', transactionData);
+
+            const publicKeyCredentialRequestOptions = {
+                challenge: transactionHash, // The data hash goes here
+                allowCredentials: [{
+                    id: base64ToBuffer(credentialId),
+                    type: 'public-key',
+                    transports: ['internal']
+                }],
+                userVerification: 'required',
+            };
+
+            signLog.textContent = "Waiting for biometric approval...";
+            
+            // 2. Request Signature
+            const assertion = await navigator.credentials.get({
+                publicKey: publicKeyCredentialRequestOptions
+            });
+
+            // 3. Display Result
+            const signature = bufferToBase64(assertion.response.signature);
+            const authData = bufferToBase64(assertion.response.authenticatorData);
+            
+            signLog.textContent = `✅ SIGNED!\n\nSignature (r,s):\n${signature}\n\nAuthenticator Data:\n${authData}`;
+            signLog.classList.add('success');
+
+        } catch (err) {
+            console.error(err);
+            signLog.textContent = `❌ Error: ${err.message}`;
+            signLog.classList.add('error');
+        }
+    });
+
+    // Run check on load
+    checkSupport();
+
+</script>
+</body>
+</html>
